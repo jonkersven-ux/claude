@@ -120,6 +120,10 @@ a.org:hover{color:var(--accent)}
 .tasks li span[data-edit]{cursor:pointer;overflow-wrap:anywhere}
 .tick{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--muted);background:var(--surface);cursor:pointer;padding:0}
 .tick:hover{border-color:var(--good);background:var(--good-soft)}
+.tick.warn{border-color:var(--warn)}
+.tick.ok{border-color:var(--accent)}
+.todo.checks li{grid-template-columns:18px minmax(0,1fr) auto}
+.todo.checks .sev{justify-self:center}
 .advisor{border-color:var(--accent);background:linear-gradient(180deg,var(--accent-soft),var(--surface) 70%)}
 .adv-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .adv-id{display:flex;align-items:center;gap:10px}
@@ -407,7 +411,7 @@ function head(title,sub,btns=""){ return `<div class="head"><div><h2>${title}</h
 const newBtn = (c,l,pri) => `<button class="btn ${pri?"pri":""}" data-new="${c}">+ ${l}</button>`;
 const exPill = r => r.example?` <span class="pill ex">voorbeeld</span>`:"";
 
-const todoLi = x => `<li><span class="sev ${x.sev}"></span><div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.done?`<button class="btn sm ${x.later?"":"pri"}" data-done="${x.done}">✓ Klaar</button>`:""}${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
+const todoLi = x => `<li>${x.done?`<button class="tick ${x.sev}" data-done="${x.done}" aria-label="Afvinken: ${esc(x.txt)}" title="Afvinken"></button>`:`<span class="sev ${x.sev}"></span>`}<div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
 function vOverview(){
   const y=F.year, ys=String(y), k=kpis(), h=new Date().getHours(), thisM=TODAY().slice(0,7);
   const greet = h<6?"Goedenacht":h<12?"Goedemorgen":h<18?"Goedemiddag":"Goedenavond";
@@ -450,8 +454,8 @@ function vOverview(){
   <div class="grid2">
     <div class="panel"><h3>Per maand <small>${y}</small></h3>${stackSvg(items,"Akkoord en pipeline per maand "+y)}${stackLegend()}</div>
     <div class="panel"><h3>Actiepunten <small>${tdNow.length} vandaag · ${tdLater.length} binnenkort</small></h3>
-      ${tdNow.length?`<ul class="todo">${tdNow.map(todoLi).join("")}</ul>`:`<div class="empty">Niets voor vandaag. Alles bij.</div>`}
-      ${tdLater.length?`<h4 class="sublab">Binnenkort</h4><ul class="todo">${tdLater.map(todoLi).join("")}</ul>`:""}
+      ${tdNow.length?`<ul class="todo checks">${tdNow.map(todoLi).join("")}</ul>`:`<div class="empty">Niets voor vandaag. Alles bij.</div>`}
+      ${tdLater.length?`<h4 class="sublab">Binnenkort</h4><ul class="todo checks">${tdLater.map(todoLi).join("")}</ul>`:""}
     </div>
   </div>
   <div class="grid2">
