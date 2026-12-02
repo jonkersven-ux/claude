@@ -364,10 +364,10 @@ function todos(){
   S.projects.forEach(p=>{ if(p.status==="Lopend" && p.vorm!=="Retainer" && p.eind && p.eind<t) out.push({sev:"warn",txt:`Is ${p.naam} afgerond en betaald?`,sub:`Deadline ${fmtD(p.eind)} voorbij · zet op Afgerond, dan telt het als gefactureerd`,go:["projects",p.id],k:0}); });
   S.contacts.forEach(c=>{ if(c.followUp && c.followUp<=t) out.push({sev:c.followUp<t?"warn":"ok",txt:`Follow-up ${c.naam}${c.organisatie?" ("+c.organisatie+")":""}`,sub:c.followUp<t?`Gepland ${fmtD(c.followUp)}`:"Vandaag",go:["contacts",c.id],k:1}); });
   S.tasks.forEach(a=>{ if(a.klaar) return; const p=projById(a.project), d=a.datum||t;
-    out.push({sev:d<t?"warn":d===t?"ok":"",txt:a.titel,sub:`${p?p.naam:"Project"} · ${d<t?"was gepland "+fmtD(d):d===t?"vandaag":fmtD(d)}`,go:["tasks",a.id],done:a.id,k:1,later:d>t,datum:d}); });
-  S.deals.forEach(d=>{ if(OPEN_STAGES.includes(d.fase) && d.stapDatum) out.push({later:d.stapDatum>t,datum:d.stapDatum,sev:d.stapDatum<t?"warn":d.stapDatum===t?"ok":"",txt:`${d.volgendeStap||"Volgende stap"} – ${d.naam}`,sub:`${d.fase} · ${fmtD(d.stapDatum)}`,go:["deals",d.id],k:1}); });
+    out.push({sev:d<t?"warn":d===t?"ok":"",txt:a.titel,sub:`${p?p.naam:"Project"} · ${d<t?"was gepland "+fmtD(d):d===t?"vandaag":fmtD(d)}`,go:["tasks",a.id],check:"task:"+a.id,k:1,later:d>t,datum:d}); });
+  S.deals.forEach(d=>{ if(OPEN_STAGES.includes(d.fase) && d.stapDatum) out.push({later:d.stapDatum>t,datum:d.stapDatum,sev:d.stapDatum<t?"warn":d.stapDatum===t?"ok":"",txt:`${d.volgendeStap||"Volgende stap"} – ${d.naam}`,sub:`${d.organisatie?d.organisatie+" · ":""}${d.fase} · ${d.stapDatum<t?"was gepland "+fmtD(d.stapDatum):d.stapDatum===t?"vandaag":fmtD(d.stapDatum)}`,go:["deals",d.id],check:"deal:"+d.id,k:1}); });
   S.projects.forEach(p=>{ if(p.status==="Lopend" && p.eind && p.eind>=t && p.eind<=addDays(t,7)) out.push({sev:"ok",txt:`Deadline ${p.naam}`,sub:fmtD(p.eind),go:["projects",p.id],k:3}); });
-  const tx=taxCalc(); if(tx.todo>=50) out.push({sev:"warn",txt:`Zet ${eur(tx.todo)} over naar je belastingpot`,sub:`Pot ${eur(tx.saldo)} · nodig ${eur(tx.needed)}`,go:null,k:1});
+  const tx=taxCalc(); if(tx.todo>=50) out.push({sev:"warn",txt:`Zet ${eur(tx.todo)} over naar je belastingpot`,sub:`Pot ${eur(tx.saldo)} · nodig ${eur(tx.needed)} · vink af als je het hebt overgemaakt`,go:null,check:"tax",k:1});
   return out.sort((a,b)=>a.later!==b.later?(a.later?1:-1):a.later?a.datum.localeCompare(b.datum):a.k-b.k);
 }
 
@@ -411,7 +411,7 @@ function head(title,sub,btns=""){ return `<div class="head"><div><h2>${title}</h
 const newBtn = (c,l,pri) => `<button class="btn ${pri?"pri":""}" data-new="${c}">+ ${l}</button>`;
 const exPill = r => r.example?` <span class="pill ex">voorbeeld</span>`:"";
 
-const todoLi = x => `<li>${x.done?`<button class="tick ${x.sev}" data-done="${x.done}" aria-label="Afvinken: ${esc(x.txt)}" title="Afvinken"></button>`:`<span class="sev ${x.sev}"></span>`}<div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
+const todoLi = x => `<li>${x.check?`<button class="tick ${x.sev}" data-check="${x.check}" aria-label="Afvinken: ${esc(x.txt)}" title="Afvinken"></button>`:`<span class="sev ${x.sev}"></span>`}<div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
 function vOverview(){
   const y=F.year, ys=String(y), k=kpis(), h=new Date().getHours(), thisM=TODAY().slice(0,7);
   const greet = h<6?"Goedenacht":h<12?"Goedemorgen":h<18?"Goedemiddag":"Goedenavond";
@@ -809,7 +809,7 @@ async function exportCsv(c){
 // ---------- events ----------
 document.addEventListener("click", async e=>{
   const mn=e.target.closest("nav.menu a"); if(mn&&mn.getAttribute("href")==="#bedrijven"){ F.org=null; if(view()==="bedrijven") render(); }
-  const t=e.target.closest("[data-new],[data-edit],[data-act],[data-stage],[data-touch],[data-done],[data-export],[data-csort],[data-mkproj],[data-dyear],[data-oyear],[data-dgo],[data-org],[data-newfor]");
+  const t=e.target.closest("[data-new],[data-edit],[data-act],[data-stage],[data-touch],[data-done],[data-check],[data-export],[data-csort],[data-mkproj],[data-dyear],[data-oyear],[data-dgo],[data-org],[data-newfor]");
   if(!t) return;
   const d=t.dataset;
   if(d.stage||d.istate||d.touch){ e.stopPropagation(); }
@@ -828,6 +828,13 @@ document.addEventListener("click", async e=>{
       else if(deal.fase==="Gewonnen"){ const pr=S.projects.find(p=>p.deal===id); if(pr) toast(`Let op: project "${pr.naam}" telt nog als omzet. Verwijder het als de deal niet doorgaat.`); }
     }); }
   if(d.done){ return patch("tasks",d.done,{klaar:true,klaarOp:TODAY()}).then(()=>toast("Afgevinkt")); }
+  if(d.check){ const [kind,cid]=d.check.split(":");
+    if(kind==="task") return patch("tasks",cid,{klaar:true,klaarOp:TODAY()}).then(()=>toast("Afgevinkt"));
+    if(kind==="deal"){ const dl=S.deals.find(x=>x.id===cid); if(!dl) return; const log=`✓ ${fmtD(TODAY())}: ${dl.volgendeStap||"opvolging"}`;
+      return patch("deals",cid,{volgendeStap:"",stapDatum:"",notitie:(dl.notitie?dl.notitie+"\n":"")+log}).then(()=>toast("Afgevinkt. Plan de volgende stap in de deal")); }
+    if(kind==="tax"){ const tx=taxCalc(); if(!db||tx.todo<=0) return; const amt=Math.round(tx.todo*100)/100;
+      return db.collection("taxpot").add({datum:TODAY(),type:"Storting",bedrag:amt,notitie:"Afgevinkt vanaf overzicht",createdAt:new Date().toISOString()}).then(()=>toast(`${eur(amt)} gestort in je belastingpot`)).catch(()=>toast("Opslaan mislukt")); }
+  }
   if(d.touch){ return patch("contacts",d.touch,{laatsteContact:TODAY()}).then(()=>toast("Laatste contact: vandaag")); }
   if(d.edit){ const [c,id]=d.edit.split(":"); return openForm(c,id); }
   if(d.export) return exportCsv(d.export);
