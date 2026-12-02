@@ -141,6 +141,7 @@ dialog.chat{width:min(720px,calc(100vw - 24px));height:min(760px,calc(100vh - 32
 .chat-form{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line);align-items:flex-end}
 dialog .chat-form{flex-direction:row;max-height:none}
 .chat-form textarea{min-height:44px;flex:1;width:auto;resize:none}
+.sublab{margin:4px 0 0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
 .pill.good{background:var(--good-soft);color:var(--good);border-color:transparent}
 .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
@@ -358,12 +359,12 @@ function todos(){
   const t=TODAY(), out=[];
   S.projects.forEach(p=>{ if(p.status==="Lopend" && p.vorm!=="Retainer" && p.eind && p.eind<t) out.push({sev:"warn",txt:`Is ${p.naam} afgerond en betaald?`,sub:`Deadline ${fmtD(p.eind)} voorbij · zet op Afgerond, dan telt het als gefactureerd`,go:["projects",p.id],k:0}); });
   S.contacts.forEach(c=>{ if(c.followUp && c.followUp<=t) out.push({sev:c.followUp<t?"warn":"ok",txt:`Follow-up ${c.naam}${c.organisatie?" ("+c.organisatie+")":""}`,sub:c.followUp<t?`Gepland ${fmtD(c.followUp)}`:"Vandaag",go:["contacts",c.id],k:1}); });
-  S.tasks.forEach(a=>{ if(!a.klaar && a.datum && a.datum<=t){ const p=projById(a.project);
-    out.push({sev:a.datum<t?"warn":"ok",txt:a.titel,sub:`${p?p.naam:"Project"} · ${a.datum<t?"was gepland "+fmtD(a.datum):"vandaag"}`,go:["tasks",a.id],done:a.id,k:1}); } });
-  S.deals.forEach(d=>{ if(OPEN_STAGES.includes(d.fase) && d.stapDatum && d.stapDatum<=t) out.push({sev:d.stapDatum<t?"warn":"ok",txt:`${d.volgendeStap||"Volgende stap"} – ${d.naam}`,sub:`${d.fase} · ${fmtD(d.stapDatum)}`,go:["deals",d.id],k:1}); });
+  S.tasks.forEach(a=>{ if(a.klaar) return; const p=projById(a.project), d=a.datum||t;
+    out.push({sev:d<t?"warn":d===t?"ok":"",txt:a.titel,sub:`${p?p.naam:"Project"} · ${d<t?"was gepland "+fmtD(d):d===t?"vandaag":fmtD(d)}`,go:["tasks",a.id],done:a.id,k:1,later:d>t,datum:d}); });
+  S.deals.forEach(d=>{ if(OPEN_STAGES.includes(d.fase) && d.stapDatum) out.push({later:d.stapDatum>t,datum:d.stapDatum,sev:d.stapDatum<t?"warn":d.stapDatum===t?"ok":"",txt:`${d.volgendeStap||"Volgende stap"} – ${d.naam}`,sub:`${d.fase} · ${fmtD(d.stapDatum)}`,go:["deals",d.id],k:1}); });
   S.projects.forEach(p=>{ if(p.status==="Lopend" && p.eind && p.eind>=t && p.eind<=addDays(t,7)) out.push({sev:"ok",txt:`Deadline ${p.naam}`,sub:fmtD(p.eind),go:["projects",p.id],k:3}); });
   const tx=taxCalc(); if(tx.todo>=50) out.push({sev:"warn",txt:`Zet ${eur(tx.todo)} over naar je belastingpot`,sub:`Pot ${eur(tx.saldo)} · nodig ${eur(tx.needed)}`,go:null,k:1});
-  return out.sort((a,b)=>a.k-b.k);
+  return out.sort((a,b)=>a.later!==b.later?(a.later?1:-1):a.later?a.datum.localeCompare(b.datum):a.k-b.k);
 }
 
 // ---------- routing ----------
@@ -406,6 +407,7 @@ function head(title,sub,btns=""){ return `<div class="head"><div><h2>${title}</h
 const newBtn = (c,l,pri) => `<button class="btn ${pri?"pri":""}" data-new="${c}">+ ${l}</button>`;
 const exPill = r => r.example?` <span class="pill ex">voorbeeld</span>`:"";
 
+const todoLi = x => `<li><span class="sev ${x.sev}"></span><div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.done?`<button class="btn sm ${x.later?"":"pri"}" data-done="${x.done}">✓ Klaar</button>`:""}${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
 function vOverview(){
   const y=F.year, ys=String(y), k=kpis(), h=new Date().getHours(), thisM=TODAY().slice(0,7);
   const greet = h<6?"Goedenacht":h<12?"Goedemorgen":h<18?"Goedemiddag":"Goedenavond";
@@ -421,7 +423,7 @@ function vOverview(){
   const scale=Math.max(doel,tot,1);
   const projs=S.projects.filter(p=>projShare(p,y)>0).sort((a,b)=>projShare(b,y)-projShare(a,y));
   const won=S.deals.filter(d=>d.fase==="Gewonnen"&&!S.projects.some(p=>p.deal===d.id)&&(d.uitvoering||"").startsWith(ys));
-  const td=todos(), stCls={Lopend:"good",Gepland:"acc",Afgerond:"","On hold":"warn"};
+  const td=todos(), tdNow=td.filter(x=>!x.later), tdLater=td.filter(x=>x.later), stCls={Lopend:"good",Gepland:"acc",Afgerond:"","On hold":"warn"};
   const items=Array.from({length:12},(_,i)=>{ const m=ys+"-"+pad(i+1);
     return {lab:new Date(y,i,1).toLocaleDateString("nl-NL",{month:"short"}).replace(".",""),b:RM[m]||0,p:sum(deals.filter(d=>(d.uitvoering<thisM?thisM:d.uitvoering)===m),d=>d.waarde),strong:m===thisM}; });
   const tx=taxCalc();
@@ -447,8 +449,9 @@ function vOverview(){
   </div>
   <div class="grid2">
     <div class="panel"><h3>Per maand <small>${y}</small></h3>${stackSvg(items,"Akkoord en pipeline per maand "+y)}${stackLegend()}</div>
-    <div class="panel"><h3>Actiepunten <small>vandaag · ${td.length} open</small></h3>
-      ${td.length?`<ul class="todo">${td.slice(0,14).map(x=>`<li><span class="sev ${x.sev}"></span><div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.done?`<button class="btn sm pri" data-done="${x.done}">✓ Klaar</button>`:""}${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`).join("")}</ul>`:`<div class="empty">Alles bij. Geen verlopen facturen of follow-ups.</div>`}
+    <div class="panel"><h3>Actiepunten <small>${tdNow.length} vandaag · ${tdLater.length} binnenkort</small></h3>
+      ${tdNow.length?`<ul class="todo">${tdNow.map(todoLi).join("")}</ul>`:`<div class="empty">Niets voor vandaag. Alles bij.</div>`}
+      ${tdLater.length?`<h4 class="sublab">Binnenkort</h4><ul class="todo">${tdLater.map(todoLi).join("")}</ul>`:""}
     </div>
   </div>
   <div class="grid2">
@@ -827,6 +830,7 @@ document.addEventListener("click", async e=>{
   if(d.csort){ F.contactSort=d.csort; return render(); }
   if(d.act==="close") return $("#dlg").close();
   if(d.act==="adv-new") return genAdvice();
+  if(d.act==="adv-read"){ ADV.doc={...ADV.doc,gelezen:true}; schedule(); if(db) db.doc("advice/"+TODAY()).set(ADV.doc).catch(()=>toast("Opslaan mislukt")); return; }
   if(d.act==="adv-chat") return openChat();
   if(d.act==="chat-close") return $("#chat").close();
   if(d.act==="chat-stop"){ ADV.ctl&&ADV.ctl.abort(); return; }
@@ -885,7 +889,7 @@ function dashSnapshot(){
   const won=S.deals.filter(d=>d.fase==="Gewonnen").length, lost=S.deals.filter(d=>d.fase==="Verloren").length; L.push(`Afgesloten deals: ${won} gewonnen, ${lost} verloren.`);
   L.push("PROJECTEN:"); S.projects.filter(p=>p.status!=="Afgerond"||(p.eind||"")>=addDays(t,-90)).forEach(p=>{ const open=S.tasks.filter(a=>a.project===p.id&&!a.klaar);
     L.push(`- ${p.naam} | ${p.klant||"-"} | ${p.status} | ${p.vorm==="Retainer"?`retainer ${eur(p.maandbedrag)} p/m`:eur(projValue(p))} | ${p.start||"?"} t/m ${p.eind||(p.vorm==="Retainer"?"doorlopend":"?")}${open.length?" | open actiepunten: "+open.map(a=>`${a.titel} (${a.datum})`).join("; "):""}`); });
-  const td=todos(); L.push("ACTIEPUNTEN VANDAAG:",...(td.length?td.map(x=>`- ${x.txt} (${x.sub})`):["- geen"]));
+  const td=todos(); L.push("ACTIEPUNTEN (te laat, vandaag en binnenkort):",...(td.length?td.map(x=>`- ${x.txt} (${x.sub})`):["- geen"]));
   const quiet=S.contacts.filter(c=>c.laatsteContact&&daysBetween(c.laatsteContact,t)>45).sort((a,b)=>(a.laatsteContact||"").localeCompare(b.laatsteContact||"")).slice(0,10);
   L.push(`NETWERK: ${S.contacts.length} contacten.`,...quiet.map(c=>`- lang niet gesproken: ${c.naam} (${c.organisatie||"-"}, ${c.warmte||"?"}) sinds ${c.laatsteContact}`));
   const tx=taxCalc(); L.push(`BELASTINGPOT: reserve ${eur(tx.ibTot)}, in pot ${eur(tx.saldo)}, nog over te boeken ${eur(tx.todo)}.`);
@@ -924,7 +928,7 @@ async function genAdvice(){
 }
 function maybeAutoAdvice(){ if(ADV.sample && ADV.loaded && !ADV.doc && !ADV.tried && !loading()) genAdvice(); }
 function advisorPanel(){
-  if(S.nodb) return "";
+  if(S.nodb || (ADV.doc&&ADV.doc.gelezen&&!ADV.busy)) return "";
   const body = ADV.busy ? (ADV.draft?mdLite(ADV.draft):`<p class="muted">Je adviseur leest je dashboard door…</p>`)
     : ADV.doc ? mdLite(ADV.doc.tekst)
     : ADV.err ? `<p class="muted">${esc(ADV.err)}</p>`
@@ -933,7 +937,7 @@ function advisorPanel(){
   const when = ADV.doc&&ADV.doc.at ? "vandaag, "+new Date(ADV.doc.at).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"}) : "";
   return `<section class="panel advisor" aria-label="Persoonlijke adviseur">
     <div class="adv-head"><div class="adv-id"><span class="adv-mark" aria-hidden="true">A</span><div><h3>Je adviseur</h3><small>${when||"advies van de dag"}</small></div></div>
-    <div class="actions">${ADV.sample?`${ADV.doc&&!ADV.busy?`<button class="btn sm ghost" data-act="adv-new" title="Schrijf een nieuw advies op basis van de huidige stand">Nieuw advies</button>`:""}${!ADV.doc&&!ADV.busy?`<button class="btn sm" data-act="adv-new">Vraag advies</button>`:""}<button class="btn sm pri" data-act="adv-chat" ${ADV.busy?"disabled":""}>Spar verder →</button>`:""}</div></div>
+    <div class="actions">${ADV.doc&&!ADV.busy?`<button class="btn sm" data-act="adv-read" title="Verberg het advies tot morgen">✓ Gelezen</button>`:""}${ADV.sample?`${ADV.doc&&!ADV.busy?`<button class="btn sm ghost" data-act="adv-new" title="Schrijf een nieuw advies op basis van de huidige stand">Nieuw advies</button>`:""}${!ADV.doc&&!ADV.busy?`<button class="btn sm" data-act="adv-new">Vraag advies</button>`:""}<button class="btn sm pri" data-act="adv-chat" ${ADV.busy?"disabled":""}>Spar verder →</button>`:""}</div></div>
     <div class="adv-body" id="advBody">${body}</div>
   </section>`;
 }
