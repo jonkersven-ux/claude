@@ -179,7 +179,11 @@ tfoot td{font-weight:600;background:var(--surface-2);border-bottom:0}
 .col{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .col h4{margin:0;display:flex;justify-content:space-between;align-items:baseline;font-family:var(--f-display);text-transform:uppercase;font-size:16px;letter-spacing:.03em}
 .col h4 span{font-family:var(--f-body);font-size:12px;color:var(--muted);font-weight:500;text-transform:none;letter-spacing:0}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.card.dragging{display:none}
+.drag-ghost{position:fixed;left:0;top:0;z-index:60;pointer-events:none;cursor:grabbing;box-shadow:0 10px 28px rgba(0,0,0,.22);border-color:var(--accent)}
+.drop-ph{border:2px dashed var(--accent);border-radius:8px;background:var(--accent-soft);flex:none}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important}
 .card:hover{border-color:var(--accent)}
 .card .ttl{font-weight:600}
 .card .meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
@@ -661,9 +665,9 @@ function lDeals(q){
   const rows=S.deals.filter(d=>match(d,q,["naam","organisatie","contact","type"]) && (yf==="Alle" || (yf==="Zonder datum"?!d.uitvoering:(d.uitvoering||"").startsWith(yf))));
   if(!S.deals.length) return emptyState("deals","Zet elke kans hier, ook als het nog een koffie-gesprek is.");
   return `<div class="board">${STAGES.map(s=>{
-    const ds=rows.filter(d=>d.fase===s).sort((a,b)=>(+b.waarde||0)-(+a.waarde||0));
-    return `<div class="col"><h4>${s}<span>${ds.length} · ${eur(sum(ds,d=>d.waarde))}</span></h4>
-    ${ds.map(d=>{const due=d.stapDatum&&d.stapDatum<=TODAY()&&OPEN_STAGES.includes(s);return `<div class="card" data-edit="deals:${d.id}" tabindex="0">
+    const ds=rows.filter(d=>d.fase===s).sort(dealOrder);
+    return `<div class="col" data-col="${s}"><h4>${s}<span>${ds.length} · ${eur(sum(ds,d=>d.waarde))}</span></h4>
+    ${ds.map(d=>{const due=d.stapDatum&&d.stapDatum<=TODAY()&&OPEN_STAGES.includes(s);return `<div class="card" data-edit="deals:${d.id}" data-drag="${d.id}" tabindex="0" title="Sleep om te verplaatsen">
       <div class="ttl">${esc(d.naam)}${exPill(d)}</div>
       ${d.uitvoering?`<div><span class="pill ${d.uitvoering.slice(0,4)>String(YEAR())?"acc":""}">Uitvoering ${fmtM(d.uitvoering)}</span></div>`:""}
       <div class="meta"><span>${orgLink(d.organisatie)}</span><b class="num" style="color:var(--fg)">${eur(d.waarde)}${d.vorm==="Retainer"?`<span class="muted" style="font-weight:400"> · ${eur(d.maandbedrag)} p/m</span>`:""}</b></div>
@@ -823,10 +827,7 @@ document.addEventListener("click", async e=>{
     return openForm("projects",null,{naam:x.naam,klant:x.organisatie,budget:x.waarde,type:x.type,status:"Gepland",start:x.uitvoering?x.uitvoering+"-01":"",deal:x.id}); }
   if(d.stage){ const [id,dir]=d.stage.split(":"); const deal=S.deals.find(x=>x.id===id); if(!deal) return;
     const i=Math.max(0,Math.min(STAGES.length-1,STAGES.indexOf(deal.fase)+ +dir)); const to=STAGES[i];
-    return patch("deals",id,{fase:to}).then(async()=>{
-      if(to==="Gewonnen"){ if(await ensureProject(deal)) toast(wonMsg(deal)); }
-      else if(deal.fase==="Gewonnen"){ const pr=S.projects.find(p=>p.deal===id); if(pr) toast(`Let op: project "${pr.naam}" telt nog als omzet. Verwijder het als de deal niet doorgaat.`); }
-    }); }
+    const from=deal.fase; return patch("deals",id,{fase:to}).then(()=>afterStage(deal,from,to)); }
   if(d.done){ return patch("tasks",d.done,{klaar:true,klaarOp:TODAY()}).then(()=>toast("Afgevinkt")); }
   if(d.check){ const [kind,cid]=d.check.split(":");
     if(kind==="task") return patch("tasks",cid,{klaar:true,klaarOp:TODAY()}).then(()=>toast("Afgevinkt"));
@@ -982,8 +983,74 @@ async function sendChat(){
   if(db) db.doc("advice/"+TODAY()).set(ADV.doc).catch(()=>{});
 }
 
+// ---------- pipeline slepen ----------
+// Kaarten slepen tussen en binnen fases. Volgorde wordt bewaard in het veld "volgorde".
+const dealOrder = (a,b) => { const va=a.volgorde, vb=b.volgorde;
+  if(va!=null&&vb!=null) return va-vb; if(va!=null) return -1; if(vb!=null) return 1; return (+b.waarde||0)-(+a.waarde||0); };
+async function afterStage(deal,from,to){
+  if(from===to) return;
+  if(to==="Gewonnen"){ if(await ensureProject({...deal,fase:to})) toast(wonMsg(deal)); }
+  else if(from==="Gewonnen"){ const pr=S.projects.find(p=>p.deal===deal.id); if(pr) toast(`Let op: project "${pr.naam}" telt nog als omzet. Verwijder het als de deal niet doorgaat.`); }
+}
+const DRAG={active:false,pending:null,card:null,ghost:null,ph:null,dx:0,dy:0,timer:0,suppress:false};
+function dragStart(e){
+  const p=DRAG.pending; if(!p) return;
+  const card=p.card, r=card.getBoundingClientRect();
+  DRAG.active=true; DRAG.card=card; DRAG.dx=p.x-r.left; DRAG.dy=p.y-r.top;
+  const g=card.cloneNode(true); g.className="card drag-ghost"; g.style.width=r.width+"px"; document.body.appendChild(g); DRAG.ghost=g;
+  const ph=document.createElement("div"); ph.className="drop-ph"; ph.style.height=r.height+"px"; card.after(ph); DRAG.ph=ph;
+  card.classList.add("dragging"); document.body.classList.add("is-dragging");
+  dragMove(e);
+}
+function dragMove(e){
+  if(!DRAG.active) return;
+  DRAG.ghost.style.transform=`translate(${e.clientX-DRAG.dx}px,${e.clientY-DRAG.dy}px) rotate(1.5deg)`;
+  const el=document.elementFromPoint(e.clientX,e.clientY), col=el&&el.closest(".col[data-col]"); if(!col) return;
+  const cards=[...col.querySelectorAll(".card[data-drag]")].filter(c=>c!==DRAG.card);
+  const before=cards.find(c=>{ const r=c.getBoundingClientRect(); return e.clientY<r.top+r.height/2; });
+  if(before) before.before(DRAG.ph); else col.appendChild(DRAG.ph);
+  const board=col.closest(".board"), br=board.getBoundingClientRect();
+  if(e.clientX>br.right-40) board.scrollLeft+=12; else if(e.clientX<br.left+40) board.scrollLeft-=12;
+}
+async function dragEnd(){
+  clearTimeout(DRAG.timer); DRAG.pending=null;
+  if(!DRAG.active) return;
+  const col=DRAG.ph.closest(".col[data-col]"), id=DRAG.card.dataset.drag;
+  const ids=[...col.children].filter(n=>n===DRAG.ph||(n.matches(".card[data-drag]")&&n!==DRAG.card)).map(n=>n===DRAG.ph?id:n.dataset.drag);
+  DRAG.ghost.remove(); DRAG.ph.remove(); DRAG.card.classList.remove("dragging"); document.body.classList.remove("is-dragging");
+  DRAG.active=false; DRAG.suppress=true; setTimeout(()=>DRAG.suppress=false,50);
+  const deal=S.deals.find(x=>x.id===id); if(!deal) return schedule();
+  const to=col.dataset.col, from=deal.fase, pos=ids.indexOf(id), col_=ids.map(x=>S.deals.find(d=>d.id===x));
+  // Nieuwe volgorde: midden tussen de buren; zonder bruikbare buren de hele kolom hernummeren.
+  const prev=col_[pos-1], next=col_[pos+1];
+  let writes;
+  if((!prev||prev.volgorde!=null)&&(!next||next.volgorde!=null)&&!(prev&&next&&next.volgorde-prev.volgorde<1e-6)){
+    const v= prev&&next?(prev.volgorde+next.volgorde)/2 : prev?prev.volgorde+1 : next?next.volgorde-1 : 0;
+    writes=[[deal,{volgorde:v,fase:to}]];
+  } else writes=col_.map((d,i)=>[d, d===deal?{volgorde:i,fase:to}:{volgorde:i}]).filter(([d,w])=>d===deal||d.volgorde!==w.volgorde);
+  writes.forEach(([d,w])=>Object.assign(d,w));   // direct tonen, niet wachten op de database
+  schedule();
+  for(const [d,w] of writes) await patch("deals",d.id,w);
+  afterStage({...deal},from,to);
+}
+document.addEventListener("pointerdown",e=>{
+  const card=e.target.closest(".card[data-drag]"); if(!card||e.button>0||e.target.closest("button,a")) return;
+  DRAG.pending={card,x:e.clientX,y:e.clientY,touch:e.pointerType!=="mouse"};
+  if(DRAG.pending.touch) DRAG.timer=setTimeout(()=>{ if(DRAG.pending){ navigator.vibrate?.(15); dragStart(DRAG.pending.lastEvent||{clientX:DRAG.pending.x,clientY:DRAG.pending.y}); } },350);
+});
+document.addEventListener("pointermove",e=>{
+  if(DRAG.active){ e.preventDefault(); return dragMove(e); }
+  const p=DRAG.pending; if(!p) return; p.lastEvent=e;
+  const far=Math.hypot(e.clientX-p.x,e.clientY-p.y)>6;
+  if(far){ if(p.touch){ clearTimeout(DRAG.timer); DRAG.pending=null; } else dragStart(e); }
+});
+document.addEventListener("pointerup",dragEnd);
+document.addEventListener("pointercancel",()=>{ if(!DRAG.active){ clearTimeout(DRAG.timer); DRAG.pending=null; } });
+document.addEventListener("touchmove",e=>{ if(DRAG.active) e.preventDefault(); },{passive:false});
+document.addEventListener("click",e=>{ if(DRAG.suppress){ e.stopPropagation(); e.preventDefault(); } },true);
+
 // ---------- boot ----------
-let raf=0; const schedule=()=>{ cancelAnimationFrame(raf); raf=requestAnimationFrame(()=>{ if(editing) { renderMenu(); return; } const a=document.activeElement, id=a&&a.id, pos=a&&a.selectionStart; render(); if(id){ const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch{} } } }); };
+let raf=0; const schedule=()=>{ cancelAnimationFrame(raf); raf=requestAnimationFrame(()=>{ if(DRAG.active) return; if(editing) { renderMenu(); return; } const a=document.activeElement, id=a&&a.id, pos=a&&a.selectionStart; render(); if(id){ const n=document.getElementById(id); if(n){ n.focus(); try{ if(pos!=null) n.setSelectionRange(pos,pos);}catch{} } } }); };
 render();
 (async()=>{
   const timeout=setTimeout(()=>{ if(loading()){ S.err="Je gegevens zijn nog niet bereikbaar. Controleer je verbinding; de pagina probeert het automatisch opnieuw."; schedule(); } },10000);
