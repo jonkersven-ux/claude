@@ -146,15 +146,10 @@ dialog.chat{width:min(720px,calc(100vw - 24px));height:min(760px,calc(100vh - 32
 dialog .chat-form{flex-direction:row;max-height:none}
 .chat-form textarea{min-height:44px;flex:1;width:auto;resize:none}
 .sublab{margin:4px 0 0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.netbars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end}
-.nb{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
-.nb i{display:block;width:100%;max-width:34px;border-radius:4px 4px 0 0;background:var(--accent)}
-.nb.fut i{opacity:.45}
-.nb.cur i{background:var(--jersey)}
-.nb .v{font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
-.nb .l{font-size:11px;color:var(--muted)}
-.nb.cur .l,.nb.cur .v{color:var(--fg);font-weight:600}
-@media (max-width:600px){.nb .v{display:none}}
+.netinc{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:6px 16px}
+.netinc .lab{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.netinc b{font-family:var(--f-display);font-size:30px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}
+.netinc .sub{color:var(--muted);font-size:12px}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
 .pill.good{background:var(--good-soft);color:var(--good);border-color:transparent}
 .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
@@ -424,21 +419,11 @@ function head(title,sub,btns=""){ return `<div class="head"><div><h2>${title}</h
 const newBtn = (c,l,pri) => `<button class="btn ${pri?"pri":""}" data-new="${c}">+ ${l}</button>`;
 const exPill = r => r.example?` <span class="pill ex">voorbeeld</span>`:"";
 
-// Netto maandinkomen = akkoord-omzet per maand minus de reserve (Instellingen, standaard 30%).
+// Gemiddeld netto maandinkomen = akkoord-omzet van het jaar min de reserve (Instellingen, standaard 30%), gedeeld door 12.
 function netIncome(y,RM){
-  const pct=(+S.settings.reservePct||0)/100, ys=String(y), thisM=TODAY().slice(0,7);
-  const ms=Array.from({length:12},(_,i)=>{ const m=ys+"-"+pad(i+1), bruto=RM[m]||0; return {m,i,bruto,netto:bruto*(1-pct)}; });
-  const tot=sum(ms,x=>x.netto), max=Math.max(1,...ms.map(x=>x.netto));
-  const cur=y===YEAR()?ms[new Date().getMonth()]:null;
-  const past=y===YEAR()?ms.filter(x=>x.m<=thisM):ms, avg=past.length?sum(past,x=>x.netto)/past.length:0;
-  return `<div class="panel"><h3>Netto maandinkomen ${y} <small>omzet min ${Math.round(pct*100)}% reserve</small></h3>
-    <div class="goalgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-      <div><span class="lab">${cur?"Deze maand":"Gemiddeld per maand"}</span><b>${eur(cur?cur.netto:tot/12)}</b><span class="sub">${cur?`${eur(cur.bruto)} omzet`:`over 12 maanden`}</span></div>
-      <div><span class="lab">${cur?"Gemiddeld tot nu":"Beste maand"}</span><b>${eur(cur?avg:Math.max(...ms.map(x=>x.netto)))}</b><span class="sub">${cur?`per maand, jan t/m ${new Date().toLocaleDateString("nl-NL",{month:"short"}).replace(".","")}`:new Date(y,ms.reduce((a,b)=>b.netto>a.netto?b:a).i,1).toLocaleDateString("nl-NL",{month:"long"})}</span></div>
-      <div><span class="lab">Netto ${y}</span><b>${eur(tot)}</b><span class="sub">${eur(tot/12)} gemiddeld per maand</span></div>
-    </div>
-    <div class="netbars" role="img" aria-label="Netto inkomen per maand ${y}">${ms.map(x=>`<div class="nb${x.m===thisM?" cur":""}${x.m>thisM?" fut":""}" title="${new Date(y,x.i,1).toLocaleDateString("nl-NL",{month:"long"})}: netto ${eur(x.netto)} (omzet ${eur(x.bruto)})"><span class="v">${x.netto?(x.netto>=1000?"€"+(Math.round(x.netto/100)/10).toString().replace(".",",")+"k":eur(x.netto)):"–"}</span><i style="height:${Math.max(2,x.netto/max*64)}px"></i><span class="l">${new Date(y,x.i,1).toLocaleDateString("nl-NL",{month:"short"}).replace(".","")}</span></div>`).join("")}</div>
-  </div>`;
+  const pct=(+S.settings.reservePct||0)/100, ys=String(y);
+  const net=sum(Object.keys(RM).filter(m=>m.startsWith(ys)),m=>RM[m])*(1-pct)/12;
+  return `<div class="panel netinc"><span class="lab">Gemiddeld netto maandinkomen ${y}</span><b>${eur(net)}</b><span class="sub">omzet min ${Math.round(pct*100)}% reserve</span></div>`;
 }
 const todoLi = x => `<li>${x.check?`<button class="tick ${x.sev}" data-check="${x.check}" aria-label="Afvinken: ${esc(x.txt)}" title="Afvinken"></button>`:`<span class="sev ${x.sev}"></span>`}<div class="t">${esc(x.txt)}<span>${esc(x.sub)}</span></div><div class="actions">${x.go?`<button class="btn sm" data-edit="${x.go[0]}:${x.go[1]}">Open</button>`:""}</div></li>`;
 function vOverview(){
